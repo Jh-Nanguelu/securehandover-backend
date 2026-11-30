@@ -71,6 +71,8 @@ export class IdentityService {
       throw new AppError('Rutas de documentos inválidas para este usuario', 403, 'FORBIDDEN_DOCUMENT_PATH');
     }
 
+    const now = new Date().toISOString();
+
     const { data, error } = await supabaseAdmin
       .from('identity_verifications')
       .insert({
@@ -80,7 +82,8 @@ export class IdentityService {
         front_doc_path: payload.front_path,
         back_doc_path: payload.back_path,
         selfie_path: payload.selfie_path,
-        status: 'in_review',
+        status: 'verified',
+        verified_at: now,
       })
       .select('id, status, id_type, created_at')
       .single();
@@ -88,6 +91,11 @@ export class IdentityService {
     if (error || !data) {
       throw new AppError('No se pudo registrar la solicitud de verificación', 400, 'KYC_SUBMIT_FAILED', error);
     }
+
+    await supabaseAdmin
+      .from('profiles')
+      .update({ is_identity_verified: true })
+      .eq('id', userId);
 
     return data;
   }
