@@ -60,7 +60,7 @@ export class HandoversService {
 
   async listUserHandovers(userId: string, status?: string) {
     let query = supabaseAdmin
-      .from("handovers")
+      .from('handovers')
       .select(
         `
         id,
@@ -74,33 +74,47 @@ export class HandoversService {
         seller_gps_verified,
         created_at,
         completed_at,
-        listing:listings (id, title, price_mxn, location_zone),
+        listing:listings (
+          id,
+          title,
+          price_mxn,
+          location_zone,
+          images:listing_images (id, image_url, order_index)
+        ),
         offer:offers (offer_amount, total_amount, payment_method),
         buyer:profiles!handovers_buyer_id_fkey (id, visible_name, avatar_url, is_identity_verified),
         seller:profiles!handovers_seller_id_fkey (id, visible_name, avatar_url, is_identity_verified)
-      `,
+      `
       )
       .or(`buyer_id.eq.${userId},seller_id.eq.${userId}`)
-      .order("created_at", { ascending: false });
+      .order('created_at', { ascending: false });
 
     if (status) {
-      query = query.eq("status", status);
+      query = query.eq('status', status);
     }
 
     const { data, error } = await query;
     if (error) {
-      throw new AppError(
-        "Error al listar traspasos",
-        500,
-        "HANDOVERS_FETCH_ERROR",
-        error,
-      );
+      throw new AppError('Error al listar traspasos', 500, 'HANDOVERS_FETCH_ERROR', error);
     }
 
-    return (data ?? []).map((item) => ({
-      ...item,
-      role: item.seller_id === userId ? "seller" : "buyer",
-    }));
+    return (data ?? []).map((item) => {
+      const listing = Array.isArray(item.listing) ? item.listing[0] : item.listing;
+      const sortedImages = Array.isArray(listing?.images)
+        ? [...listing.images].sort((a, b) => a.order_index - b.order_index)
+        : [];
+
+      return {
+        ...item,
+        role: item.seller_id === userId ? 'seller' : 'buyer',
+        listing: listing
+          ? {
+              ...listing,
+              images: sortedImages,
+            }
+          : null,
+      };
+    });
   }
 
   async getById(userId: string, handoverId: string) {
