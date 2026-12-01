@@ -13,6 +13,13 @@ export const evidenceUploadUrlsSchema = z.object({
   file_ext: z.enum(['jpg', 'jpeg', 'png', 'webp', 'm4a', 'wav', 'mp4']),
 });
 
+export const updateMeetingPointSchema = z.object({
+  name: z.string().min(3).max(140),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  scheduled_at: z.string().max(80).optional(),
+});
+
 export const step1GpsSchema = z.object({
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),

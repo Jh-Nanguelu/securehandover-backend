@@ -11,6 +11,7 @@ import {
   step2InspectionSchema,
   step3EvidenceSchema,
   step4VoiceSchema,
+  updateMeetingPointSchema
 } from './handovers.schema.js';
 
 const router = Router();
@@ -35,6 +36,23 @@ router.get('/:id', validate({ params: handoverIdParamSchema }), async (req, res,
     next(err);
   }
 });
+
+router.patch(
+  '/:id/meeting-point',
+  validate({ params: handoverIdParamSchema, body: updateMeetingPointSchema }),
+  async (req, res, next) => {
+    try {
+      const updated = await handoversService.updateMeetingPoint(
+        req.user!.id,
+        req.params.id,
+        req.body
+      );
+      res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 router.post(
   '/:id/upload-urls',

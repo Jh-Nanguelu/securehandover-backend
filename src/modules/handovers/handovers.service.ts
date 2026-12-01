@@ -443,4 +443,51 @@ export class HandoversService {
 
     return data;
   }
+
+  async updateMeetingPoint(
+    userId: string,
+    handoverId: string,
+    payload: { name: string; lat: number; lng: number; scheduled_at?: string }
+  ) {
+    const { data: handover, error } = await supabaseAdmin
+      .from('handovers')
+      .select('id, buyer_id, seller_id, status, public_meeting_point')
+      .eq('id', handoverId)
+      .single();
+
+    if (error || !handover) {
+      throw new AppError('Traspaso no encontrado', 404, 'HANDOVER_NOT_FOUND');
+    }
+
+    if (handover.buyer_id !== userId && handover.seller_id !== userId) {
+      throw new AppError('No participas en este traspaso', 403, 'FORBIDDEN');
+    }
+
+    if (handover.status === 'completed' || handover.status === 'disputed_frozen') {
+      throw new AppError('Este traspaso ya no admite cambios de cita', 409, 'HANDOVER_LOCKED');
+    }
+
+    const updatedPoint = {
+      name: payload.name,
+      lat: payload.lat,
+      lng: payload.lng,
+      ...(payload.scheduled_at ? { scheduled_at: payload.scheduled_at } : {}),
+    };
+
+    const { data: updated, error: updateErr } = await supabaseAdmin
+      .from('handovers')
+      .update({
+        public_meeting_point: updatedPoint,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', handoverId)
+      .select('id, public_meeting_point')
+      .single();
+
+    if (updateErr || !updated) {
+      throw new AppError('No se pudo actualizar el punto de encuentro', 400, 'MEETING_POINT_UPDATE_FAILED');
+    }
+
+    return updated;
+  }
 }
