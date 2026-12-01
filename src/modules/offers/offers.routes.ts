@@ -18,6 +18,15 @@ router.post('/', validate({ body: createOfferSchema }), async (req, res, next) =
   }
 });
 
+router.get('/', async (req, res, next) => {
+  try {
+    const offers = await offersService.listUserOffers(req.user!.id);
+    res.json({ success: true, data: offers });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/:id', validate({ params: offerIdParamSchema }), async (req, res, next) => {
   try {
     const offer = await offersService.getOfferById(req.user!.id, req.params.id);
