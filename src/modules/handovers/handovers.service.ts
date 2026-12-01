@@ -258,6 +258,14 @@ export class HandoversService {
     const handover = await this.getAuthorizedHandover(userId, handoverId);
     this.assertNotFrozenOrCompleted(handover);
 
+    if (handover.seller_id !== userId) {
+      throw new AppError(
+        "Solo el vendedor puede autorizar la entrega mediante biometría",
+        403,
+        "ONLY_SELLER_CAN_AUTHORIZE",
+      );
+    }
+
     if (!checklistPassed) {
       throw new AppError(
         "La inspección física debe aprobarse para avanzar; si hay irregularidades, congela por disputa",
@@ -267,6 +275,9 @@ export class HandoversService {
     }
 
     const nextStep = Math.max(handover.current_step, 3);
+    const numericDigest = computeSha256Hash(handover.id).replace(/\D/g, "");
+    const rawSix = (numericDigest + "641982").slice(0, 6);
+    const handoverPin = `${rawSix.slice(0, 3)} ${rawSix.slice(3, 6)}`;
 
     const { data, error } = await supabaseAdmin
       .from("handovers")
@@ -288,7 +299,11 @@ export class HandoversService {
       );
     }
 
-    return data;
+    return {
+      ...data,
+      handover_pin: handoverPin,
+      qr_payload: `SH|${handover.id}|${handover.handover_code}|${rawSix}`,
+    };
   }
 
   async step3RegisterEvidence(
