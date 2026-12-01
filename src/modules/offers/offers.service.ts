@@ -68,6 +68,40 @@ export class OffersService {
     };
   }
 
+  async listUserOffers(userId: string) {
+    const { data, error } = await supabaseAdmin
+      .from('offers')
+      .select(
+        `
+        id,
+        listing_id,
+        buyer_id,
+        seller_id,
+        offer_amount,
+        payment_method,
+        custody_fee,
+        total_amount,
+        status,
+        created_at,
+        updated_at,
+        listing:listings (id, title, price_mxn, location_zone, status),
+        buyer:profiles!offers_buyer_id_fkey (id, visible_name, reputation_rating, is_identity_verified),
+        seller:profiles!offers_seller_id_fkey (id, visible_name, reputation_rating, is_identity_verified)
+      `
+      )
+      .or(`buyer_id.eq.${userId},seller_id.eq.${userId}`)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      throw new AppError('Error al listar ofertas', 500, 'OFFERS_FETCH_ERROR', error);
+    }
+
+    return (data ?? []).map((offer) => ({
+      ...offer,
+      role: offer.seller_id === userId ? 'seller' : 'buyer',
+    }));
+  }
+
   async getOfferById(userId: string, offerId: string) {
     const { data: offer, error } = await supabaseAdmin
       .from('offers')
