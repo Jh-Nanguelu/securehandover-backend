@@ -17,7 +17,15 @@ export class HandoversService {
       .select(
         `
         *,
-        listing:listings (id, title, category, condition, price_mxn, location_zone),
+        listing:listings (
+          id,
+          title,
+          category,
+          condition,
+          price_mxn,
+          location_zone,
+          images:listing_images (id, image_url, order_index)
+        ),
         offer:offers (id, offer_amount, custody_fee, total_amount, payment_method),
         buyer:profiles!handovers_buyer_id_fkey (id, visible_name, full_name, reputation_rating, is_identity_verified),
         seller:profiles!handovers_seller_id_fkey (id, visible_name, full_name, reputation_rating, is_identity_verified)
@@ -38,7 +46,18 @@ export class HandoversService {
       );
     }
 
-    return handover;
+    const listing = Array.isArray(handover.listing)
+      ? handover.listing[0]
+      : handover.listing;
+    const sortedImages = Array.isArray(listing?.images)
+      ? [...listing.images].sort((a, b) => a.order_index - b.order_index)
+      : [];
+
+    return {
+      ...handover,
+      role: handover.seller_id === userId ? "seller" : "buyer",
+      listing: listing ? { ...listing, images: sortedImages } : null,
+    };
   }
 
   private assertNotFrozenOrCompleted(handover: { status: string }) {
@@ -60,7 +79,7 @@ export class HandoversService {
 
   async listUserHandovers(userId: string, status?: string) {
     let query = supabaseAdmin
-      .from('handovers')
+      .from("handovers")
       .select(
         `
         id,
@@ -84,29 +103,36 @@ export class HandoversService {
         offer:offers (offer_amount, total_amount, payment_method),
         buyer:profiles!handovers_buyer_id_fkey (id, visible_name, avatar_url, is_identity_verified),
         seller:profiles!handovers_seller_id_fkey (id, visible_name, avatar_url, is_identity_verified)
-      `
+      `,
       )
       .or(`buyer_id.eq.${userId},seller_id.eq.${userId}`)
-      .order('created_at', { ascending: false });
+      .order("created_at", { ascending: false });
 
     if (status) {
-      query = query.eq('status', status);
+      query = query.eq("status", status);
     }
 
     const { data, error } = await query;
     if (error) {
-      throw new AppError('Error al listar traspasos', 500, 'HANDOVERS_FETCH_ERROR', error);
+      throw new AppError(
+        "Error al listar traspasos",
+        500,
+        "HANDOVERS_FETCH_ERROR",
+        error,
+      );
     }
 
     return (data ?? []).map((item) => {
-      const listing = Array.isArray(item.listing) ? item.listing[0] : item.listing;
+      const listing = Array.isArray(item.listing)
+        ? item.listing[0]
+        : item.listing;
       const sortedImages = Array.isArray(listing?.images)
         ? [...listing.images].sort((a, b) => a.order_index - b.order_index)
         : [];
 
       return {
         ...item,
-        role: item.seller_id === userId ? 'seller' : 'buyer',
+        role: item.seller_id === userId ? "seller" : "buyer",
         listing: listing
           ? {
               ...listing,
@@ -447,24 +473,31 @@ export class HandoversService {
   async updateMeetingPoint(
     userId: string,
     handoverId: string,
-    payload: { name: string; lat: number; lng: number; scheduled_at?: string }
+    payload: { name: string; lat: number; lng: number; scheduled_at?: string },
   ) {
     const { data: handover, error } = await supabaseAdmin
-      .from('handovers')
-      .select('id, buyer_id, seller_id, status, public_meeting_point')
-      .eq('id', handoverId)
+      .from("handovers")
+      .select("id, buyer_id, seller_id, status")
+      .eq("id", handoverId)
       .single();
 
     if (error || !handover) {
-      throw new AppError('Traspaso no encontrado', 404, 'HANDOVER_NOT_FOUND');
+      throw new AppError("Traspaso no encontrado", 404, "HANDOVER_NOT_FOUND");
     }
 
     if (handover.buyer_id !== userId && handover.seller_id !== userId) {
-      throw new AppError('No participas en este traspaso', 403, 'FORBIDDEN');
+      throw new AppError("No participas en este traspaso", 403, "FORBIDDEN");
     }
 
-    if (handover.status === 'completed' || handover.status === 'disputed_frozen') {
-      throw new AppError('Este traspaso ya no admite cambios de cita', 409, 'HANDOVER_LOCKED');
+    if (
+      handover.status === "completed" ||
+      handover.status === "disputed_frozen"
+    ) {
+      throw new AppError(
+        "Este traspaso ya no admite cambios de cita",
+        409,
+        "HANDOVER_LOCKED",
+      );
     }
 
     const updatedPoint = {
@@ -475,17 +508,19 @@ export class HandoversService {
     };
 
     const { data: updated, error: updateErr } = await supabaseAdmin
-      .from('handovers')
-      .update({
-        public_meeting_point: updatedPoint,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', handoverId)
-      .select('id, public_meeting_point')
+      .from("handovers")
+      .update({ public_meeting_point: updatedPoint })
+      .eq("id", handoverId)
+      .select("id, public_meeting_point")
       .single();
 
     if (updateErr || !updated) {
-      throw new AppError('No se pudo actualizar el punto de encuentro', 400, 'MEETING_POINT_UPDATE_FAILED');
+      throw new AppError(
+        updateErr?.message || "No se pudo actualizar el punto de encuentro",
+        400,
+        "MEETING_POINT_UPDATE_FAILED",
+        updateErr,
+      );
     }
 
     return updated;
