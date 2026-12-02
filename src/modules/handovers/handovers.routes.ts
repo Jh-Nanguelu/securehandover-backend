@@ -9,6 +9,7 @@ import {
   listHandoversQuerySchema,
   step1GpsSchema,
   step2InspectionSchema,
+  step2VerifyQrSchema,
   step3EvidenceSchema,
   step4VoiceSchema,
   updateMeetingPointSchema
@@ -94,6 +95,23 @@ router.post(
         req.user!.id,
         req.params.id,
         req.body.checklist_passed
+      );
+      res.json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/:id/step-2-verify-qr',
+  validate({ params: handoverIdParamSchema, body: step2VerifyQrSchema }),
+  async (req, res, next) => {
+    try {
+      const result = await handoversService.step2VerifyQr(
+        req.user!.id,
+        req.params.id,
+        req.body.qr_code
       );
       res.json({ success: true, data: result });
     } catch (err) {
