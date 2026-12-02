@@ -30,12 +30,14 @@ export const step2InspectionSchema = z.object({
 });
 
 export const step3EvidenceSchema = z.object({
-  photo_urls: z.array(z.string().min(5)).min(1).max(10),
+  photo_urls: z.array(z.string().min(5)).min(2, "Se requieren las 2 fotografías obligatorias").max(10),
 });
 
 export const step4VoiceSchema = z.object({
   audio_url: z.string().min(5),
   duration_seconds: z.number().positive().max(120),
+  dynamic_code: z.string().min(4).max(60).optional(),
+  spoken_transcript: z.string().min(4).max(500).optional(),
 });
 
 export const freezeDisputeSchema = z.object({

@@ -398,11 +398,27 @@ export class HandoversService {
     const handover = await this.getAuthorizedHandover(userId, handoverId);
     this.assertNotFrozenOrCompleted(handover);
 
-    if (!handover.inspection_passed) {
+    if (handover.buyer_id !== userId) {
       throw new AppError(
-        "Debes aprobar la inspección física (Paso 2) antes de registrar evidencia",
+        "Solo el comprador puede registrar la evidencia fotográfica de recepción",
+        403,
+        "ONLY_BUYER_CAN_UPLOAD_EVIDENCE",
+      );
+    }
+
+    if (!handover.inspection_passed || handover.current_step < 3) {
+      throw new AppError(
+        "El vendedor debe autorizar y tú debes validar el código QR (Paso 2) antes de subir fotos",
         409,
         "INVALID_STEP_ORDER",
+      );
+    }
+
+    if (photoUrls.length < 2) {
+      throw new AppError(
+        "Debes capturar las 2 fotografías obligatorias (paquete/contenido y producto funcionando)",
+        400,
+        "TWO_PHOTOS_REQUIRED",
       );
     }
 
@@ -438,10 +454,23 @@ export class HandoversService {
   async step4VoiceSignatureAndComplete(
     userId: string,
     handoverId: string,
-    payload: { audio_url: string; duration_seconds: number },
+    payload: {
+      audio_url: string;
+      duration_seconds: number;
+      dynamic_code?: string;
+      spoken_transcript?: string;
+    },
   ) {
     const handover = await this.getAuthorizedHandover(userId, handoverId);
     this.assertNotFrozenOrCompleted(handover);
+
+    if (handover.buyer_id !== userId) {
+      throw new AppError(
+        "Solo el comprador puede emitir la firma de voz de conformidad",
+        403,
+        "ONLY_BUYER_CAN_SIGN",
+      );
+    }
 
     if (handover.current_step < 4) {
       throw new AppError(
@@ -495,6 +524,8 @@ export class HandoversService {
         photos: handover.evidence_photos ?? [],
         voice_declaration_path: payload.audio_url,
         voice_duration_seconds: payload.duration_seconds,
+        dynamic_code: payload.dynamic_code ?? null,
+        spoken_transcript: payload.spoken_transcript ?? null,
       },
     };
 
