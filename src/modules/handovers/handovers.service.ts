@@ -158,7 +158,18 @@ export class HandoversService {
   }
 
   async getById(userId: string, handoverId: string) {
-    return this.getAuthorizedHandover(userId, handoverId);
+    const handover = await this.getAuthorizedHandover(userId, handoverId);
+    const isSeller = handover.seller_id === userId;
+    const codeData =
+      handover.inspection_passed && isSeller
+        ? this.buildHandoverCodeData(handover)
+        : null;
+
+    return {
+      ...handover,
+      handover_pin: codeData?.handoverPin ?? null,
+      qr_payload: codeData?.qrPayload ?? null,
+    };
   }
 
   async createEvidenceUploadUrl(
