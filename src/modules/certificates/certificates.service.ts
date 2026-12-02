@@ -2,6 +2,7 @@ import { supabaseAdmin } from "../../config/supabase.js";
 import { AppError } from "../../shared/errors/app-errors.js";
 
 const CERTIFICATES_BUCKET = "digital-certificates";
+const HANDOVER_EVIDENCE_BUCKET = "handover-evidence";
 
 interface CertificateHandoverRelation {
   id: string;
@@ -13,6 +14,33 @@ interface CertificateHandoverRelation {
     id: string;
     title: string;
     price_mxn: number;
+  } | null;
+}
+
+interface CertificateSummaryData {
+  handover_id?: string;
+  handover_code?: string;
+  certificate_code?: string;
+  completed_at?: string;
+  listing?: {
+    id: string;
+    title: string;
+    price_mxn: number;
+    location_zone?: string | null;
+    images?: Array<{ id: string; image_url: string; order_index: number }>;
+  } | null;
+  offer?: {
+    offer_amount?: number;
+    total_amount?: number;
+    payment_method?: string;
+  } | null;
+  buyer?: { id: string; visible_name?: string; full_name?: string } | null;
+  seller?: { id: string; visible_name?: string; full_name?: string } | null;
+  meeting_point?: { name?: string; lat?: number; lng?: number } | null;
+  evidence?: {
+    photos?: string[];
+    voice_declaration_path?: string;
+    voice_duration_seconds?: number;
   } | null;
 }
 
@@ -77,7 +105,7 @@ export class CertificatesService {
   async getCertificateByHandoverId(userId: string, handoverId: string) {
     const { data: handover, error: handoverErr } = await supabaseAdmin
       .from("handovers")
-      .select("id, buyer_id, seller_id, status")
+      .select("id, buyer_id, seller_id, status, evidence_photos")
       .eq("id", handoverId)
       .single();
 
@@ -129,12 +157,47 @@ export class CertificatesService {
       }
     }
 
+    const summary = (certificate.summary_data ?? {}) as CertificateSummaryData;
+    const rawPhotoPaths =
+      summary.evidence?.photos && summary.evidence.photos.length > 0
+        ? summary.evidence.photos
+        : Array.isArray(handover.evidence_photos)
+          ? (handover.evidence_photos as string[])
+          : [];
+
+    const evidencePhotos = await Promise.all(
+      rawPhotoPaths.map(async (pathOrUrl, index) => {
+        if (!pathOrUrl) return null;
+        if (pathOrUrl.startsWith("http")) {
+          return {
+            id: `ev-${index + 1}`,
+            url: pathOrUrl,
+            role: "buyer",
+            captured_at: summary.completed_at ?? certificate.issued_at,
+          };
+        }
+        const { data: signed } = await supabaseAdmin.storage
+          .from(HANDOVER_EVIDENCE_BUCKET)
+          .createSignedUrl(pathOrUrl, 3600);
+
+        if (!signed?.signedUrl) return null;
+        return {
+          id: `ev-${index + 1}`,
+          url: signed.signedUrl,
+          role: "buyer",
+          captured_at: summary.completed_at ?? certificate.issued_at,
+        };
+      }),
+    );
+
     return {
       ...certificate,
       signed_pdf_url: signedPdfUrl,
       viewer_role: handover.buyer_id === userId ? "Comprador" : "Vendedor",
       my_review: myReview,
       counterpart_review: counterpartReview,
+      summary_data: summary,
+      evidence_photos: evidencePhotos.filter(Boolean),
     };
   }
 }
