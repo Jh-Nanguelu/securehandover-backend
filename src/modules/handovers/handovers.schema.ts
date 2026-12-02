@@ -42,3 +42,7 @@ export const freezeDisputeSchema = z.object({
   reason: z.string().min(10).max(1000),
   evidence_urls: z.array(z.string().min(5)).max(10).optional(),
 });
+
+export const step2VerifyQrSchema = z.object({
+  qr_code: z.string().min(4).max(200),
+});

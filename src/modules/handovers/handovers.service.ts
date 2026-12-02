@@ -77,6 +77,20 @@ export class HandoversService {
     }
   }
 
+  private buildHandoverCodeData(handover: {
+    id: string;
+    handover_code: string;
+  }) {
+    const numericDigest = computeSha256Hash(handover.id).replace(/\D/g, "");
+    const rawSix = (numericDigest + "641982").slice(0, 6);
+    const handoverPin = `${rawSix.slice(0, 3)} ${rawSix.slice(3, 6)}`;
+    return {
+      rawSix,
+      handoverPin,
+      qrPayload: `SH|${handover.id}|${handover.handover_code}|${rawSix}`,
+    };
+  }
+
   async listUserHandovers(userId: string, status?: string) {
     let query = supabaseAdmin
       .from("handovers")
@@ -209,11 +223,11 @@ export class HandoversService {
     const isBuyer = handover.buyer_id === userId;
 
     const buyerVerified = isBuyer
-      ? withinSafeZone || handover.buyer_gps_verified
-      : handover.buyer_gps_verified;
+      ? withinSafeZone || Boolean(handover.buyer_gps_verified)
+      : Boolean(handover.buyer_gps_verified);
     const sellerVerified = !isBuyer
-      ? withinSafeZone || handover.seller_gps_verified
-      : handover.seller_gps_verified;
+      ? withinSafeZone || Boolean(handover.seller_gps_verified)
+      : Boolean(handover.seller_gps_verified);
     const bothArrived = Boolean(buyerVerified && sellerVerified);
 
     const nextStep = bothArrived ? Math.max(handover.current_step, 2) : 1;
@@ -244,6 +258,7 @@ export class HandoversService {
       allowed_radius_meters: env.SAFE_ZONE_RADIUS_METERS,
       buyer_gps_verified: buyerVerified,
       seller_gps_verified: sellerVerified,
+      both_arrived: bothArrived,
       partner_arrived: isBuyer ? sellerVerified : buyerVerified,
       current_step: nextStep,
       status: nextStatus,
@@ -266,6 +281,14 @@ export class HandoversService {
       );
     }
 
+    if (!handover.buyer_gps_verified || !handover.seller_gps_verified) {
+      throw new AppError(
+        "Ambos deben validar su ubicación GPS antes de liberar el código QR",
+        409,
+        "GPS_BOTH_REQUIRED",
+      );
+    }
+
     if (!checklistPassed) {
       throw new AppError(
         "La inspección física debe aprobarse para avanzar; si hay irregularidades, congela por disputa",
@@ -274,16 +297,14 @@ export class HandoversService {
       );
     }
 
-    const nextStep = Math.max(handover.current_step, 3);
-    const numericDigest = computeSha256Hash(handover.id).replace(/\D/g, "");
-    const rawSix = (numericDigest + "641982").slice(0, 6);
-    const handoverPin = `${rawSix.slice(0, 3)} ${rawSix.slice(3, 6)}`;
+    const { handoverPin, qrPayload } = this.buildHandoverCodeData(handover);
 
+    // Mantiene current_step en 2 hasta que el comprador escanee el QR; marca inspection_passed = true
     const { data, error } = await supabaseAdmin
       .from("handovers")
       .update({
         inspection_passed: true,
-        current_step: nextStep,
+        current_step: Math.max(handover.current_step, 2),
         status: "inspecting",
       })
       .eq("id", handoverId)
@@ -302,7 +323,70 @@ export class HandoversService {
     return {
       ...data,
       handover_pin: handoverPin,
-      qr_payload: `SH|${handover.id}|${handover.handover_code}|${rawSix}`,
+      qr_payload: qrPayload,
+    };
+  }
+
+  async step2VerifyQr(userId: string, handoverId: string, scannedCode: string) {
+    const handover = await this.getAuthorizedHandover(userId, handoverId);
+    this.assertNotFrozenOrCompleted(handover);
+
+    if (handover.buyer_id !== userId) {
+      throw new AppError(
+        "Solo el comprador puede escanear el código QR para continuar con la evidencia",
+        403,
+        "ONLY_BUYER_CAN_SCAN_QR",
+      );
+    }
+
+    if (!handover.inspection_passed) {
+      throw new AppError(
+        "El vendedor aún no ha autorizado con su huella para liberar el código QR",
+        409,
+        "SELLER_BIOMETRIC_PENDING",
+      );
+    }
+
+    const { rawSix, qrPayload } = this.buildHandoverCodeData(handover);
+    const cleaned = scannedCode.trim();
+    const digitsOnly = cleaned.replace(/\s+/g, "");
+
+    const isValid =
+      cleaned === qrPayload ||
+      digitsOnly === rawSix ||
+      cleaned.endsWith(`|${rawSix}`);
+
+    if (!isValid) {
+      throw new AppError(
+        "El código QR o PIN escaneado no corresponde a este traspaso",
+        400,
+        "INVALID_HANDOVER_QR",
+      );
+    }
+
+    const nextStep = Math.max(handover.current_step, 3);
+    const { data, error } = await supabaseAdmin
+      .from("handovers")
+      .update({
+        current_step: nextStep,
+        status: "inspecting",
+      })
+      .eq("id", handoverId)
+      .select("id, handover_code, current_step, status, inspection_passed")
+      .single();
+
+    if (error || !data) {
+      throw new AppError(
+        "No se pudo verificar el código QR",
+        500,
+        "QR_VERIFY_FAILED",
+        error,
+      );
+    }
+
+    return {
+      ...data,
+      qr_verified: true,
     };
   }
 
