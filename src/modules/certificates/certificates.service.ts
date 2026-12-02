@@ -1,7 +1,7 @@
-import { supabaseAdmin } from '../../config/supabase.js';
-import { AppError } from '../../shared/errors/app-errors.js';
+import { supabaseAdmin } from "../../config/supabase.js";
+import { AppError } from "../../shared/errors/app-errors.js";
 
-const CERTIFICATES_BUCKET = 'digital-certificates';
+const CERTIFICATES_BUCKET = "digital-certificates";
 
 interface CertificateHandoverRelation {
   id: string;
@@ -19,7 +19,7 @@ interface CertificateHandoverRelation {
 export class CertificatesService {
   async listUserCertificates(userId: string) {
     const { data, error } = await supabaseAdmin
-      .from('handover_certificates')
+      .from("handover_certificates")
       .select(
         `
         id,
@@ -40,13 +40,20 @@ export class CertificatesService {
             price_mxn
           )
         )
-      `
+      `,
       )
-      .or(`buyer_id.eq.${userId},seller_id.eq.${userId}`, { referencedTable: 'handovers' })
-      .order('issued_at', { ascending: false });
+      .or(`buyer_id.eq.${userId},seller_id.eq.${userId}`, {
+        referencedTable: "handovers",
+      })
+      .order("issued_at", { ascending: false });
 
     if (error) {
-      throw new AppError('Error al consultar las actas digitales', 500, 'CERTIFICATES_FETCH_ERROR', error);
+      throw new AppError(
+        "Error al consultar las actas digitales",
+        500,
+        "CERTIFICATES_FETCH_ERROR",
+        error,
+      );
     }
 
     return (data ?? []).map((row) => {
@@ -60,7 +67,7 @@ export class CertificatesService {
         certificate_code: row.certificate_code,
         certificate_hash: row.certificate_hash,
         issued_at: row.issued_at,
-        role: handover?.buyer_id === userId ? 'Comprador' : 'Vendedor',
+        role: handover?.buyer_id === userId ? "Comprador" : "Vendedor",
         handover_code: handover?.handover_code ?? null,
         listing: handover?.listing ?? null,
       };
@@ -69,32 +76,50 @@ export class CertificatesService {
 
   async getCertificateByHandoverId(userId: string, handoverId: string) {
     const { data: handover, error: handoverErr } = await supabaseAdmin
-      .from('handovers')
-      .select('id, buyer_id, seller_id, status')
-      .eq('id', handoverId)
+      .from("handovers")
+      .select("id, buyer_id, seller_id, status")
+      .eq("id", handoverId)
       .single();
 
     if (handoverErr || !handover) {
-      throw new AppError('Traspaso no encontrado', 404, 'HANDOVER_NOT_FOUND');
+      throw new AppError("Traspaso no encontrado", 404, "HANDOVER_NOT_FOUND");
     }
 
     if (handover.buyer_id !== userId && handover.seller_id !== userId) {
-      throw new AppError('No tienes permiso para consultar esta acta digital', 403, 'FORBIDDEN');
+      throw new AppError(
+        "No tienes permiso para consultar esta acta digital",
+        403,
+        "FORBIDDEN",
+      );
     }
 
     const { data: certificate, error: certErr } = await supabaseAdmin
-      .from('handover_certificates')
-      .select('*')
-      .eq('handover_id', handoverId)
+      .from("handover_certificates")
+      .select("*")
+      .eq("handover_id", handoverId)
       .single();
 
     if (certErr || !certificate) {
-      throw new AppError('Acta digital aún no emitida para este traspaso', 404, 'CERTIFICATE_NOT_FOUND');
+      throw new AppError(
+        "Acta digital aún no emitida para este traspaso",
+        404,
+        "CERTIFICATE_NOT_FOUND",
+      );
     }
+
+    const { data: reviews } = await supabaseAdmin
+      .from("reviews")
+      .select("id, reviewer_id, reviewed_id, rating, comment, role, created_at")
+      .eq("handover_id", handoverId);
+
+    const myReview =
+      (reviews ?? []).find((r) => r.reviewer_id === userId) ?? null;
+    const counterpartReview =
+      (reviews ?? []).find((r) => r.reviewer_id !== userId) ?? null;
 
     let signedPdfUrl: string | null = null;
     if (certificate.pdf_url) {
-      if (certificate.pdf_url.startsWith('http')) {
+      if (certificate.pdf_url.startsWith("http")) {
         signedPdfUrl = certificate.pdf_url;
       } else {
         const { data: signedData } = await supabaseAdmin.storage
@@ -107,7 +132,9 @@ export class CertificatesService {
     return {
       ...certificate,
       signed_pdf_url: signedPdfUrl,
-      viewer_role: handover.buyer_id === userId ? 'Comprador' : 'Vendedor',
+      viewer_role: handover.buyer_id === userId ? "Comprador" : "Vendedor",
+      my_review: myReview,
+      counterpart_review: counterpartReview,
     };
   }
 }
